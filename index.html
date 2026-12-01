@@ -5,6 +5,7 @@
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>曙光小精靈 AURORA SPRITE</title>
+<meta name="game-version" content="1.4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -31,6 +32,8 @@ canvas{display:block;border-radius:10px;box-shadow:0 0 0 1px #12323e,0 20px 60px
 #mem{flex:1;height:8px;border-radius:4px;background:#0c2731;overflow:hidden}
 #memf{height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--violet));transition:width .3s}
 #items{display:flex;gap:2px}
+#powers{width:100%;max-width:640px;min-height:27px;display:flex;justify-content:center;align-items:center;gap:6px;padding:0 8px 3px;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+#powers span{color:var(--power);border:1px solid currentColor;border-radius:6px;padding:0 6px;white-space:nowrap}
 #spd{min-width:4.6em;text-align:center;border:1px solid #1d4654;border-radius:8px;padding:1px 6px;color:var(--dim)}
 #spd.on{color:#03131a;background:#ffe28a;border-color:#ffe28a}
 .pad{display:none;grid-template-columns:repeat(3,clamp(64px,21vw,88px));grid-template-rows:repeat(3,clamp(54px,7.5vh,70px));gap:clamp(12px,4.5vw,24px) clamp(18px,7vw,40px);padding:4px 0 max(12px,env(safe-area-inset-bottom))}
@@ -78,6 +81,7 @@ ul{padding-left:1.2em;margin:.4em 0}li{margin:.25em 0}
 </div>
 <div id="stage"><canvas id="c" aria-label="遊戲畫面"></canvas></div>
 <div id="sub"><div id="lives"></div><span id="spd">一般</span><span>記憶</span><div id="mem"><div id="memf"></div></div><span id="memp">0%</span><div id="items"></div></div>
+<div id="powers" aria-label="道具效果"></div>
 <div class="pad" id="pad">
   <span></span><button data-d="up" aria-label="上">▲</button><span></span>
   <button data-d="left" aria-label="左">◀</button><span></span><button data-d="right" aria-label="右">▶</button>
@@ -116,7 +120,20 @@ const ORDER=['up','left','down','right'];
 const OPP={up:'down',down:'up',left:'right',right:'left'};
 const BASE=6.6; // tiles / sec at 100%
 const BOOST=8.2/6.6, TAP2=.4;
-const FRIGHT=[6,5,4,3.5,3,5,2.5,2.5,2,4,2,1.5,1.5,3,1.5,1.5,1,1.2,1];
+const POWER={
+ eat:{label:'反吃', seconds:6, color:'#ffb547', mark:'⬢'},
+ phase:{label:'穿透', seconds:5, color:'#d4a5ff', mark:'◇'},
+ stop:{label:'定格', seconds:4, color:'#a6efff', mark:'✦'}
+};
+const POWER_SITES=[
+ {level:3,x:5,y:15,key:'phase'}, {level:5,x:15,y:15,key:'stop'},
+ {level:7,x:3,y:3,key:'phase'}, {level:7,x:17,y:3,key:'stop'}
+];
+const INTRO=[
+ {gh:.59,tun:.34,release:[0,4,9,14],idle:16,scatter:12},
+ {gh:.68,tun:.38,release:[0,3,7,11],idle:13,scatter:10},
+ {gh:.76,tun:.42,release:[0,2,5,8],idle:10,scatter:8}
+];
 const ITEMS=[
  {n:'舊式磁片',e:'Floppy Disk',p:100},{n:'遊戲卡匣',e:'Cartridge',p:300},{n:'微晶片',e:'Microchip',p:500},
  {n:'能量電池',e:'Power Cell',p:700},{n:'低軌衛星',e:'Satellite',p:1000},{n:'量子位元',e:'Qubit',p:2000},
@@ -207,11 +224,16 @@ function cfg(l){
   else if(l<=4) s={pac:.90,pacF:.95,gh:.85,ghF:.55,tun:.45};
   else if(l<=20) s={pac:1,pacF:1,gh:.95,ghF:.60,tun:.50};
   else s={pac:.90,pacF:.90,gh:.95,ghF:.60,tun:.50};
-  s.fright=FRIGHT[Math.min(l-1,FRIGHT.length-1)];
+  s.fright=POWER.eat.seconds;
   s.modes= l===1?[7,20,7,20,5,20,5,1e9]: l<=4?[7,20,7,20,5,60,1,1e9]:[5,20,5,20,5,80,1,1e9];
   s.elroy= l===1?[20,10]: l<=2?[30,15]: l<=5?[40,20]:[50,25];
   s.release= l===1?[0,1,4,8]: l<=4?[0,.6,3,6]:[0,.3,2,4];
   s.idle= l<5?4:3;
+  const intro=INTRO[l-1];
+  if(intro){
+    Object.assign(s,{gh:intro.gh,tun:intro.tun,release:intro.release,idle:intro.idle});
+    s.modes[0]=intro.scatter;
+  }
   return s;
 }
 function newGame(){
@@ -223,6 +245,7 @@ function newLevel(){
   S.total=0; for(const r of grid) for(const t of r) if(t==='.'||t==='o') S.total++;
   S.left=S.total; S.eaten=0; S.cfg=cfg(S.level); S.bonusShown=0; S.bonus=null;
   grid[15][10]=' ';
+  S.pickups=new Map(POWER_SITES.filter(q=>S.level>=q.level&&grid[q.y][q.x]==='.').map(q=>[q.y*COLS+q.x,q]));
   resetRound(); S.state='ready'; S.t=2.4; SFX.start();
 }
 function resetRound(){
@@ -230,8 +253,8 @@ function resetRound(){
   S.p={x:10,y:15,dir:'left',next:'left',face:'left',anim:0,boost:false,trail:0}; updSpd();
   S.g=DAEMONS.map((d,i)=>({...d,i,x:i===0?10:d.home,y:i===0?7:9,dir:'left',state:i===0?'active':'house',
      fright:false,release:c.release[i],bob:i*1.3}));
-  S.mode='scatter'; S.mi=0; S.mt=0; S.ft=0; S.chain=0; S.rt=0; S.idle=0; S.freeze=0;
-  S.streak=0; S.lastEat=-9; S.bonus=null;
+  S.mode='scatter'; S.mi=0; S.mt=0; S.ft=0; S.chain=0; S.rt=0; S.enemyTime=0; S.idle=0; S.freeze=0; S.phase=0; S.stop=0;
+  S.streak=0; S.lastEat=-9; S.bonus=null; updPowers();
 }
 
 /* ================= 移動核心 ================= */
@@ -296,7 +319,7 @@ function updGhost(g,dt){
   const sp=ghostSpeed(g)*dt;
   if(g.state==='house'){
     g.bob+=dt*5; g.y=9+Math.sin(g.bob)*.28; g.dir=Math.cos(g.bob)>0?'down':'up';
-    if(S.rt>=g.release) g.state='leaving';
+    if(S.enemyTime>=g.release) g.state='leaving';
   } else if(g.state==='leaving'){
     if(Math.abs(g.x-10)>1e-4) moveToward(g,10,g.y,sp);
     else if(moveToward(g,10,7,sp)){ g.y=7; g.x=10; g.state='active'; g.dir='left'; }
@@ -314,11 +337,12 @@ function update(dt){
   if(S.state!=='play') return;
   if(S.freeze>0){ S.freeze-=dt; return; }
   const c=S.cfg, p=S.p;
-  S.rt+=dt; S.idle+=dt;
-  if(S.idle>=c.idle){ const w=S.g.find(g=>g.state==='house'); if(w){ w.release=0; } S.idle=0; }
-  // 模式計時
-  if(S.ft>0){ S.ft-=dt; if(S.ft<=0){ S.ft=0; for(const g of S.g) g.fright=false; } }
-  else { S.mt+=dt; if(S.mt>=c.modes[S.mi]){ S.mt=0; S.mi=Math.min(S.mi+1,c.modes.length-1); S.mode=S.mi%2?'chase':'scatter'; reverseAll(); } }
+  S.rt+=dt;
+  const dec=(left)=>left>dt+1e-9?left-dt:0;
+  S.phase=dec(S.phase); S.stop=dec(S.stop);
+  const frightened=S.ft>0;
+  S.ft=dec(S.ft);
+  if(frightened&&!S.ft) for(const g of S.g) g.fright=false;
   // 玩家
   if(p.dir&&p.next===OPP[p.dir]){ p.dir=p.next; p.face=p.dir; }
   if(p.dir&&p.next&&p.next!==p.dir&&p.next!==OPP[p.dir]){ // 預轉彎 cornering
@@ -330,7 +354,16 @@ function update(dt){
   advance(p,BASE*(S.ft>0?c.pacF:c.pac)*(p.boost?BOOST:1)*dt,playerCenter);
   if(moving){ p.anim+=dt; if(p.boost){ p.trail-=dt; if(p.trail<=0&&parts.length<240){ p.trail=.03; parts.push({x:p.x,y:p.y,vx:0,vy:0,l:.25,m:.25,c:'#ffe28a',r:.09}); } } }
   eatAt(Math.round(p.x),Math.round(p.y));
-  for(const g of S.g) updGhost(g,dt);
+  if(S.stop<=0){
+    S.enemyTime+=dt; S.idle+=dt;
+    if(S.idle>=c.idle){ const w=S.g.find(g=>g.state==='house'); if(w){ w.release=0; } S.idle=0; }
+    if(!frightened&&!S.ft){
+      S.mt+=dt;
+      if(S.mt>=c.modes[S.mi]){ S.mt=0; S.mi=Math.min(S.mi+1,c.modes.length-1); S.mode=S.mi%2?'chase':'scatter'; reverseAll(); }
+    }
+    for(const g of S.g) updGhost(g,dt);
+  }
+  updPowers();
   // 獎勵物
   if(S.bonus){ S.bonus.t-=dt; if(S.bonus.t<=0) S.bonus=null;
     else if(d2(p.x,p.y,10,11)<.36){ const it=ITEMS[Math.min(S.level-1,7)]; addScore(it.p); floatText(10,11,it.p,'#ffe28a'); SFX.item(); S.got.push(Math.min(S.level-1,7)); S.got=S.got.slice(-7); S.bonus=null; updHUD(); } }
@@ -343,6 +376,12 @@ function update(dt){
 function eatAt(c,r){
   const cc=wrapC(c); if(r<0||r>=ROWS) return; const t=grid[r][cc];
   if(t!=='.'&&t!=='o') return;
+  const pos=r*COLS+cc, pickup=S.pickups?.get(pos);
+  if(pickup){
+    S.pickups.delete(pos);
+    const fx=POWER[pickup.key]; S[pickup.key]=fx.seconds;
+    burst(c,r,fx.color,12); floatText(c,r-.75,fx.label+' '+fx.seconds+' 秒',fx.color); SFX.item();
+  }
   grid[r][cc]=' '; S.left--; S.eaten++; S.idle=0;
   if(S.rt-S.lastEat<.6) S.streak++; else S.streak=1; S.lastEat=S.rt;
   if(S.streak>0&&S.streak%25===0){ addScore(250); floatText(c,r-.8,'資料流 ×'+S.streak,'#9b7bff'); SFX.stream(); }
@@ -359,11 +398,11 @@ function collide(){
   for(const g of S.g){
     if(g.state!=='active') continue;
     if(d2(p.x,p.y,g.x,g.y)<.36){
-      if(g.fright){
+      if(g.fright&&S.ft>0){
         S.chain++; const pts=200*2**(S.chain-1); addScore(pts); floatText(g.x,g.y,pts,'#3fe6ff');
         g.state='eaten'; g.fright=false; burst(g.x,g.y,g.c,22); SFX.eat(S.chain); buzz(30); shake(.25);
         S.freeze=.45; updHUD();
-      } else {
+      } else if(S.phase<=0) {
         S.state='dying'; S.t=2.0; SFX.die(); setHum(0,80,400); buzz([60,40,120]); shake(.6);
         burst(p.x,p.y,'#8ff7ff',40); burst(p.x,p.y,'#9b7bff',20); return;
       }
@@ -455,6 +494,7 @@ function draw(){
     if(t==='.'){ ctx.beginPath(); ctx.moveTo(c,r-.1); ctx.lineTo(c+.1,r); ctx.lineTo(c,r+.1); ctx.lineTo(c-.1,r); ctx.fill(); }
   }
   for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(grid[r]&&grid[r][c]==='o') drawCore(c,r);
+  for(const q of S.pickups?.values()||[]) drawPower(q);
   if(S.bonus&&S.state==='play') drawItem(10,11,Math.min(S.level-1,7),.9);
   // 守護程序
   if(S.state!=='dying'||S.t>1.5) for(const g of S.g){ if(!(S.freeze>0&&g.state==='eaten'&&d2(g.x,g.y,S.p.x,S.p.y)<1)) drawDaemon(g); }
@@ -481,12 +521,27 @@ function drawCore(c,r){
   ctx.fillStyle='#ffb547'; poly(6,pulse,T*1.5); ctx.fill();
   ctx.shadowBlur=0; ctx.fillStyle='#fff3d6'; poly(6,pulse*.45,-T*2); ctx.fill(); ctx.restore();
 }
+function drawPower(q){
+  const fx=POWER[q.key];
+  ctx.save(); ctx.translate(q.x,q.y);
+  ctx.strokeStyle=fx.color; ctx.lineWidth=.075; ctx.shadowColor=fx.color; ctx.shadowBlur=TS*DPR*.55;
+  if(q.key==='phase'){ poly(4,.31,0); ctx.stroke(); poly(4,.16,0); ctx.stroke(); }
+  else{
+    ctx.beginPath();
+    for(let i=0;i<4;i++){ const a=Math.PI*i/4;const x=.34*Math.cos(a),y=.34*Math.sin(a);ctx.moveTo(-x,-y);ctx.lineTo(x,y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 const ANG={right:0,down:Math.PI/2,left:Math.PI,up:-Math.PI/2};
 function drawPix(p,big){
   ctx.save(); ctx.translate(p.x,p.y); if(big) ctx.scale(big,big);
   const a=ANG[p.face]||0, pul=Math.sin((p.anim||0)*22);
   ctx.shadowColor='#36f1cd'; ctx.shadowBlur=TS*DPR*.7;
   ctx.strokeStyle=p.boost?'#ffe28a':'#36f1cd'; if(p.boost) ctx.shadowColor='#ffe28a'; ctx.lineWidth=.07; poly(6,.42,T*(p.boost?5:2)); ctx.stroke();
+  if(S.phase>0&&!big){
+    ctx.strokeStyle=POWER.phase.color; ctx.lineWidth=.06; ctx.setLineDash([.13,.10]); ctx.beginPath();ctx.arc(0,0,.51,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+  }
   ctx.shadowBlur=TS*DPR*.4;
   const gr=ctx.createRadialGradient(-.06,-.06,.02,0,0,.27); gr.addColorStop(0,'#ffffff'); gr.addColorStop(.6,'#bff9ff'); gr.addColorStop(1,'#36c6f1');
   ctx.fillStyle=gr; ctx.beginPath(); ctx.arc(0,0,.25,0,6.2832); ctx.fill();
@@ -503,7 +558,10 @@ function drawDaemon(g,solo){
   if(g.state!=='eaten'&&g.state!=='entering'){
     let body=g.c, edge=g.c;
     if(g.fright){ const end=S.ft<2&&Math.floor(S.ft*6)%2===0; body=end?'#e8f6ff':'#3b3bd6'; edge=end?'#ffffff':'#8a8aff'; }
-    const flap=Math.sin(T*16+g.i)*.06;
+    if(S.stop>0&&!solo){
+      ctx.strokeStyle=POWER.stop.color;ctx.lineWidth=.055;ctx.strokeRect(-.49,-.49,.98,.98);
+    }
+    const flap=Math.sin((S.stop>0&&!solo?S.enemyTime:T)*16+g.i)*.06;
     ctx.fillStyle=edge; ctx.globalAlpha=.75;
     ctx.beginPath(); ctx.moveTo(-.34,-.05); ctx.lineTo(-.5,.18+flap); ctx.lineTo(-.3,.16); ctx.fill();
     ctx.beginPath(); ctx.moveTo(.34,-.05); ctx.lineTo(.5,.18-flap); ctx.lineTo(.3,.16); ctx.fill();
@@ -548,6 +606,16 @@ function drawItem(x,y,i,s){
 }
 
 /* ================= HUD 與畫面 ================= */
+let shownPowers;
+function updPowers(){
+  const visible=S.state==='play'||S.state==='paused';
+  const active=visible?[['eat',S.ft],['phase',S.phase],['stop',S.stop]].filter(([,t])=>t>0):[];
+  const next=active.map(([k,t])=>[k,Math.ceil(t-1e-9)]);
+  const key=JSON.stringify(next);
+  if(key===shownPowers)return;
+  shownPowers=key;
+  $('powers').innerHTML=next.length?next.map(([k,t])=>{const fx=POWER[k];return `<span style="--power:${fx.color}">${fx.mark} ${fx.label} ${t} 秒</span>`;}).join(''):'道具尚未啟動';
+}
 function updHUD(){
   $('score').textContent=S.score.toLocaleString(); $('hi').textContent=hi.toLocaleString();
   $('lvl').textContent=String(S.level).padStart(2,'0');
@@ -561,12 +629,14 @@ function showOv(html){ ov.innerHTML=html; ov.classList.remove('hide'); }
 function hideOv(){ ov.classList.add('hide'); }
 let tabSel='start';
 function titleScreen(){
-  S.state='title';
+  S.state='title'; updPowers();
   const tabs=[['start','開始'],['world','世界觀'],['codex','守護程序'],['help','操作']];
   const body={
     start:`<p>新曦市的中樞 AI「曦」記憶碎裂。你是她最後生成的修復小精靈 <b>PIX</b>，潛入地下資料迷城，收回每一枚記憶碎片。</p>
       <ul><li>吃光扇區內所有 <b style="color:#bdf9ff">◆ 記憶碎片</b>（10 分）即可淨化扇區</li>
-      <li>四角的 <b style="color:#ffb547">⬢ 超頻核心</b>（50 分）讓守護程序暫時降頻，可撞擊重置：200→400→800→1600</li>
+      <li>四角的 <b style="color:#ffb547">⬢ 超頻核心</b>（50 分）讓守護程序降頻，可反吃 6 秒：200→400→800→1600</li>
+      <li>第 3 扇區起有 <b style="color:#d4a5ff">◇ 穿透</b>：5 秒內碰到守護程序不扣命，但不能穿牆，也不會因此反吃</li>
+      <li>第 5 扇區起有 <b style="color:#a6efff">✦ 定格</b>：守護程序停住 4 秒，仍要避開尚未降頻的敵人。效果倒數在迷宮下方，暫停不扣時間</li>
       <li>中央會出現 <b style="color:#ffe28a">遺失資料</b> 獎勵物；連續吸收碎片形成 <b style="color:#9b7bff">資料流</b>，每 25 連鎖 +250</li>
       <li>左右兩側是傳送通道；10,000 分獲得一次額外生命</li>
       <li><b style="color:#ffe28a">兩段速度</b>：平常以「一般」速度移動；<b>連按兩次</b>同一方向切換為「加速」；按一次<b>反方向</b>恢復一般速度</li>
@@ -586,7 +656,7 @@ function titleScreen(){
       <li><b>切角加速</b>：在路口前約 1/3 格內按下轉向，會直接切進新路線（亮起火花），可拉開與追兵的距離</li>
       <li>隨時可以立即反向；守護程序則不能隨意掉頭</li></ul>`
   }[tabSel];
-  showOv(`<div class="card"><div class="logo">AURORA SPRITE</div><div class="zh">曙光小精靈・迷城救援</div>
+  showOv(`<div class="card"><div class="logo">AURORA SPRITE</div><div class="zh">曙光小精靈・迷城救援 <small style="font-size:12px;color:var(--dim)">v1.4</small></div>
     <div class="tabs">${tabs.map(([k,n])=>`<button class="tab${k===tabSel?' on':''}" data-tab="${k}">${n}</button>`).join('')}</div>
     ${body}<button class="btn" id="go">開始任務</button>${hi?`<p style="text-align:center;font-size:14px;color:#7fa3b3">最高分 ${hi.toLocaleString()}</p>`:''}</div>`);
   ov.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tabSel=b.dataset.tab;titleScreen();});
@@ -595,14 +665,14 @@ function titleScreen(){
     // 借用主繪圖函式畫圖鑑
     const tmp={...DAEMONS[i],i,x:0,y:0,dir:'right',state:'active',fright:false};
     const oldTS=TS, oldD=DPR; TS=44; DPR=2;
-    g.setTransform(88*.85,0,0,88*.85,44,48); drawWith(g,()=>drawDaemon(tmp)); TS=oldTS; DPR=oldD;
+    g.setTransform(88*.85,0,0,88*.85,44,48); drawWith(g,()=>drawDaemon(tmp,true)); TS=oldTS; DPR=oldD;
   });
   $('go').onclick=()=>{ audioInit(); hideOv(); newGame(); };
 }
 function drawWith(g,fn){ const real=ctxRef.c; ctxRef.c=g; ctx=g; try{fn()}finally{ ctx=real; ctxRef.c=real; } }
 const ctxRef={c:null};
 function showClear(){
-  S.state='story';
+  S.state='story'; updPowers();
   const idx=S.level-1, txt=idx<STORY.length?STORY[idx]:`回聲扇區 ${S.level-8} 已淨化。熵的訊號強度下降，但它仍在學習。`;
   const mem=Math.min(100,Math.round(S.level/8*100));
   showOv(`<div class="card"><div class="zh">扇區 ${String(S.level).padStart(2,'0')} 淨化完成</div>
@@ -613,7 +683,7 @@ function showClear(){
   $('next').onclick=()=>{ audioInit(); hideOv(); S.level++; newLevel(); updHUD(); };
 }
 function gameOver(){
-  S.state='over'; setHum(0,80,400);
+  S.state='over'; updPowers(); setHum(0,80,400);
   const best=S.score>=hi&&S.score>0;
   showOv(`<div class="card"><div class="zh">連線中斷</div><div class="big">${S.score.toLocaleString()}</div>
     <p>${best?'新的最高紀錄！':'最高分 '+hi.toLocaleString()}　抵達扇區 ${String(S.level).padStart(2,'0')}</p>
@@ -701,7 +771,7 @@ function loop(now){
   const dt=Math.min(.05,(now-last)/1000); last=now; T+=dt;
   pollPad();
   if(S.state){ let rem=dt; while(rem>1e-6){ const h=Math.min(rem,1/120); update(h); rem-=h; } }
-  updFx(dt); draw();
+  updPowers(); updFx(dt); draw();
   requestAnimationFrame(loop);
 }
 ctxRef.c=ctx;
